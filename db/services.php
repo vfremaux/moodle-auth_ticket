@@ -17,29 +17,27 @@
 /**
  * Auth Ticket external functions and service definitions.
  *
- * @package    auth_ticket
+ * @package     auth_ticket
  * @author      Valery Fremaux <valery.fremaux@gmail.com>
- * @copyright  2016 Valery Fremaux
- * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ * @copyright   2016 Valery Fremaux
+ * @license     http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
 defined('MOODLE_INTERNAL') || die();
 
 $functions = [
     'auth_ticket_get_ticket' => [
-        'classname' => 'auth_ticket_external',
+        'classname' => 'auth_ticket\external',
         'methodname' => 'get_ticket',
-        'classpath' => 'auth/ticket/externallib.php',
         'description' => 'Get an access ticket for a user immediate access',
         'type' => 'read',
         'capabilities' => 'auth/ticket:get',
     ],
 
     'auth_ticket_validate_ticket' => [
-        'classname' => 'auth_ticket_external',
+        'classname' => 'auth_ticket\external',
         'methodname' => 'validate_ticket',
-        'classpath' => 'auth/ticket/externallib.php',
-        'description' => 'Get an access ticket for a user immediate access',
+        'description' => 'Validate an access ticket',
         'type' => 'read',
         'capabilities' => 'auth/ticket:validate',
     ],

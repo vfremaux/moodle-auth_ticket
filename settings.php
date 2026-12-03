@@ -26,19 +26,27 @@
 defined('MOODLE_INTERNAL') || die();
 
 if ($ADMIN->fulltree) {
-
     $key = 'auth_ticket/encryption';
     $label = get_string('configencryption', 'auth_ticket');
     $desc = get_string('configencryption_desc', 'auth_ticket');
-    $default = 'des';
-    $encoptions = ['internal' => get_string('internal', 'auth_ticket')];
+    $default = 'signed';
+    $encoptions = [
+        'signed' => get_string('signed', 'auth_ticket'),
+        'internal' => get_string('internal', 'auth_ticket'),
+    ];
     if ($CFG->mnet_dispatcher_mode == 'strict') {
-        $encoptions['rsa'] = 'RSA (openssl)';
+        $encoptions['rsa'] = get_string('rsa', 'auth_ticket');
     }
     if ($CFG->dbtype == 'mysqli' || $CFG->dbtype == 'mariadb') {
-        $encoptions['des'] = 'AES/DES (Mysql only)';
+        $encoptions['des'] = get_string('aesdes', 'auth_ticket');
     }
     $settings->add(new admin_setting_configselect($key, $label, $desc, $default, $encoptions));
+
+    // Transition : the tickets emitted with the former (forgeable) methods can still be read until this is unchecked.
+    $key = 'auth_ticket/acceptlegacy';
+    $label = get_string('configacceptlegacy', 'auth_ticket');
+    $desc = get_string('configacceptlegacy_desc', 'auth_ticket');
+    $settings->add(new admin_setting_configcheckbox($key, $label, $desc, 1));
 
     $key = 'auth_ticket/internalseed';
     $label = get_string('configinternalseed', 'auth_ticket');

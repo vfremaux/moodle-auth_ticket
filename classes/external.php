@@ -22,24 +22,32 @@
  * @copyright   2016 Valery Fremaux (http://www.mylearningfactory.com)
  * @license     http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+namespace auth_ticket;
 
-defined('MOODLE_INTERNAL') || die;
+// Abusive PSR12 rule : adds useless spaces in string concatenation.
+// phpcs:disable PSR12.Operators.OperatorSpacing.NoSpaceBefore
+// phpcs:disable PSR12.Operators.OperatorSpacing.NoSpaceAfter
 
-require_once($CFG->dirroot.'/lib/externallib.php');
-require_once($CFG->dirroot.'/auth/ticket/lib.php');
+use stdClass;
+use core_external\external_api;
+use core_external\external_function_parameters;
+use core_external\external_single_structure;
+use core_external\external_value;
+use auth_ticket\ticket;
+use context_system;
+use invalid_parameter_exception;
 
 /**
  * Auth Ticket Web services
  */
-class auth_ticket_external extends external_api {
-
+class external extends external_api {
     /**
      * Returns description of method parameters
      *
      * @return external_function_parameters
      */
     public static function get_ticket_parameters() {
-        $uidsourcedoc = 'source for the user id, can be either \'id\', \'username\' or \'idnumber\'';
+        $uidsourcedoc = 'Source for the user id, can be either \'id\', \'username\' or \'idnumber\'';
         return new external_function_parameters(
             [
                 'uidsource' => new external_value(PARAM_ALPHA, $uidsourcedoc, VALUE_DEFAULT, 'id'),
@@ -76,22 +84,30 @@ class auth_ticket_external extends external_api {
             'purpose'  => $purpose,
         ];
         // Calling core validation.
-        self::validate_parameters(self::get_ticket_parameters(), $parameters);
+        $validparams = self::validate_parameters(self::get_ticket_parameters(), $parameters);
 
-        if (empty($term) && empty($duration)) {
+        $context = context_system::instance();
+        self::validate_context($context);
+        require_capability('auth/ticket:get', $context);
+
+        if (empty($validparams['term']) && empty($validparams['duration'])) {
             throw new invalid_parameter_exception('Either term or duration should be provided');
         }
 
-        // Make a non blocking call.
+        // Only these user fields can identify the user (the field name is used in the query).
+        if (!in_array($validparams['uidsource'], ['id', 'username', 'idnumber'])) {
+            throw new invalid_parameter_exception('uidsource must be id, username or idnumber');
+        }
 
-        $user = $DB->get_record('user', [$uidsource => $uid]);
+        $user = $DB->get_record('user', [$validparams['uidsource'] => $validparams['uid'], 'deleted' => 0]);
         if (!$user) {
             throw new invalid_parameter_exception('User not found using this id');
         }
 
-        $results = new StdClass;
-        $results->ticket = ticket_generate($user, $purpose, $url, null, $term, $duration);
-        $results->endpoint = $CFG->wwwwroot.'/login/index.php';
+        $results = new stdClass();
+        $results->ticket = ticket::generate($user, $validparams['purpose'], $validparams['url'], null,
+            $validparams['term'] ?: 'short', $validparams['duration']);
+        $results->endpoint = $CFG->wwwroot.'/login/index.php';
 
         return $results;
     }
@@ -124,9 +140,10 @@ class auth_ticket_external extends external_api {
     }
 
     /**
-     * Validates a ticket and returns validation status.
+     * Validates a ticket and returns validation status, without any side effect.
      *
-     * @param int $ticket
+     * @param string $ticket
+     * @return bool
      */
     public static function validate_ticket($ticket) {
 
@@ -134,11 +151,20 @@ class auth_ticket_external extends external_api {
             'ticket' => $ticket,
         ];
         // Calling core validation.
-        self::validate_parameters(self::validate_ticket_parameters(), $parameters);
+        $params = self::validate_parameters(self::validate_ticket_parameters(), $parameters);
 
-        $ticketonbj = ticket_decode($ticket);
+        $context = context_system::instance();
+        self::validate_context($context);
+        require_capability('auth/ticket:validate', $context);
 
-        return ticket_accept($ticketonbj);
+        // Validation only : no login, no redirection, and a one time ticket is not consumed.
+        try {
+            $ticketobj = ticket::decode($params['ticket']);
+        } catch (\Throwable $ex) {
+            return false;
+        }
+
+        return ticket::is_valid($ticketobj);
     }
 
     /**

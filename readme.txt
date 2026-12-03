@@ -35,3 +35,9 @@ Enable the ticket in the auth stack and raise it to a quite high position in the
 2018070100 / X.X.0004
 ==================
 Adding the "internal" method for encryption, when nothing else works... light XOR based, weak method by the way.
+
+2018070100 / X.X.0007
+==================
+Fix abusive UTF-8 compliant function use when encoding/decoding.
+Fixes on notify() and notify_role() (generate calling parms list)
+Cleaning out useless slash escaping.

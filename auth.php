@@ -25,17 +25,20 @@
  */
 
 // phpcs:disable moodle.Commenting.ValidTags.Invalid
+// Abusive PSR12 rule : adds useless spaces in string concatenation.
+// phpcs:disable PSR12.Operators.OperatorSpacing.NoSpaceBefore
+// phpcs:disable PSR12.Operators.OperatorSpacing.NoSpaceAfter
 
 defined('MOODLE_INTERNAL') || die;
 
 require_once($CFG->libdir.'/authlib.php');
-require_once($CFG->dirroot.'/auth/ticket/lib.php');
+
+use auth_ticket\ticket;
 
 /**
  * Moodle Ticket based authentication.
  */
 class auth_plugin_ticket extends auth_plugin_base {
-
     /**
      * The name of the component. Used by the configuration.
      */
@@ -97,25 +100,38 @@ class auth_plugin_ticket extends auth_plugin_base {
             $config = get_config(self::COMPONENT_NAME);
         }
 
-        $sealedticket = optional_param('ticket', null, PARAM_RAW);
+        // Signed tickets are base64url (with a dot), legacy tickets are plain base64 : no PARAM_BASE64 here.
+        $sealedticket = optional_param('ticket', null, PARAM_RAW_TRIMMED);
         if (!$sealedticket) {
             // Do nothing but try other login methods.
             return false;
         }
 
-        $ticket = ticket_decode($sealedticket);
-
-        if (!empty($ticket)) {
-            if (!$this->validate_timeguard($ticket)) {
-                return false;
-            }
-            $user = $DB->get_record('user', ['username' => $ticket->username, 'deleted' => 0]);
-
-            $user = $USER = complete_user_login($user);
-            $url = str_replace('\\', '', $ticket->wantsurl);
-            redirect($url);
+        try {
+            $ticket = ticket::decode($sealedticket);
+        } catch (\Throwable $ex) {
+            // An unreadable ticket must not break the login page : let other login methods play.
+            return false;
         }
-        return false;
+
+        if (empty($ticket) || !$this->validate_timeguard($ticket)) {
+            return false;
+        }
+
+        // Only active accounts can use a ticket.
+        if (!$ticketuser = ticket::get_user($ticket)) {
+            return false;
+        }
+
+        // One time tickets are consumed here, a replayed ticket is refused.
+        if (!ticket::consume_nonce($ticket, $ticketuser->id)) {
+            return false;
+        }
+
+        $user = $USER = complete_user_login($ticketuser);
+
+        // Only redirect inside this site.
+        redirect(ticket::safe_wantsurl($ticket));
     }
 
     /**
@@ -128,42 +144,11 @@ class auth_plugin_ticket extends auth_plugin_base {
     /**
      * Checks the time validity of a ticket.
      *
-     * @param objectref $ticket
+     * @param object $ticket
+     * @return bool
      */
     public function validate_timeguard($ticket) {
-
-        $config = get_config(self::COMPONENT_NAME);
-
-        if (empty($ticket->term)) {
-            $ticket->term = 'short';
-        }
-
-        switch ($ticket->term) {
-            case 'persistant': {
-                /*
-                 * This is a passthrough. However, we consider that a 6 years old ticket
-                 * might be an exterme limit.
-                 */
-                if ($ticket->date < (time() - $config->persistantvaliditydelay)) {
-                    return false;
-                }
-                break;
-            }
-
-            case 'long': {
-                if ($ticket->date < (time() - $config->longvaliditydelay)) {
-                    return false;
-                }
-                break;
-            }
-
-            case 'short':
-            default :
-                if ($ticket->date < (time() - $config->shortvaliditydelay)) {
-                    return false;
-                }
-        }
-
-        return true;
+        // An explicit expires delay has priority over the ticket term.
+        return ticket::check_time($ticket);
     }
 }
